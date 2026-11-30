@@ -6,8 +6,10 @@ Desktop application for plotting and analysing structural geology data on stereo
 ## Features
 
 - Planes (foliations), lineations and poles to planes
+- Conversion between planes and poles
 - Contour plots of orientation density
-- Rotation of data
+- Rose diagrams of lineations, planes and poles (axial and directional, selectable sector width)
+- Rotation of data around an arbitrary axis
 - Adjustable plot settings for each data type
 - Import of measurements from text files, export of data and plots
 
@@ -38,7 +40,7 @@ python -m pystereo
 
 ## Input data
 
-Plain text files with one measurement per line, separated by tabs or semicolons (`.tsv`, `.csv`):
+Plain text files with one measurement per line, separated by tabs or semicolons (`.tsv`, `.csv`, `.txt`):
 
 | Column | Description |
 |--------|-------------|
