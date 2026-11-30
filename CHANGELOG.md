@@ -1,3 +1,27 @@
+v0.25.0
+feat: add rose diagrams
+- Added rose diagram plotting for lineations, planes and poles
+- Added rose diagram settings dialog
+- Added axial mode (orientations counted over 180° and mirrored) and directional mode (counted over 360°)
+- Planes are shown by strike in axial mode and by pole azimuth in directional mode
+- Added selectable sector width from 2° to 60° (default 10°)
+- Measurements without a defined azimuth are excluded (horizontal planes, vertical lineations and poles)
+- Radial axis uses whole-number ticks and a grid
+- Each measurement is counted once, and the sample size is reported for each diagram
+- Added export of rose diagrams as graphics
+
+v0.24.0
+refactor: restructure project into an installable package
+- Moved the code into the pystereo package (core, plots, gui, assets) with relative imports
+- Moved projection.py from core to plots, because it depends on the plotting classes
+- Added __main__.py, so the application starts with the pystereo command or python -m pystereo
+- Added pyproject.toml with dependencies (numpy, matplotlib, mplstereonet) and installation via pip
+- Version is now defined in one place (pystereo/__init__.py) and used in the window title and in exports
+- Fixed the taskbar icon on Windows (AppUserModelID set before the main window is created)
+- Added README.md and .gitignore
+- Converted the changelog to CHANGELOG.md
+- Example data are tab-separated; CSV import is planned for a later version
+
 v0.23.0
 feat: add pole plotting and structural data rotation
 - Added pole plotting with dedicated pole settings
