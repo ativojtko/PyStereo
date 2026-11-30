@@ -1,13 +1,119 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+from ..plots.rose import DEFAULT_ROSE_BIN_WIDTH, ROSE_BIN_WIDTHS
+
+
+class RoseMeasurementDialog(tk.Toplevel):
+    def __init__(self, parent, measurement_types, on_select):
+        super().__init__(parent)
+        self.on_select = on_select
+        self.title("Rose Plot Data")
+        self.transient(parent)
+        self.resizable(False, False)
+
+        body = ttk.Frame(self, padding=12)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="Choose the measurements for the rose plot.").pack(
+            anchor="w", pady=(0, 8)
+        )
+        self.selected_type = tk.StringVar(self, value=next(iter(measurement_types)))
+        for measurement_type, label in measurement_types.items():
+            ttk.Radiobutton(
+                body, text=label, value=measurement_type, variable=self.selected_type
+            ).pack(anchor="w")
+
+        buttons = ttk.Frame(body)
+        buttons.pack(anchor="e", pady=(12, 0))
+        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="left", padx=(0, 6))
+        ttk.Button(buttons, text="OK", command=self.apply).pack(side="left")
+
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.bind("<Map>", self._focus_dialog)
+        self.bind("<Return>", lambda event: self.apply())
+        self.bind("<Escape>", lambda event: self.destroy())
+
+    def _focus_dialog(self, event):
+        if event.widget is self:
+            self.lift()
+            self.focus_set()
+            self.grab_set()
+
+    def apply(self):
+        measurement_type = self.selected_type.get()
+        self.destroy()
+        self.on_select(measurement_type)
+
+
+class RoseSettingsDialog(tk.Toplevel):
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.title("Rose Diagram Settings")
+        self.transient(parent)
+        self.resizable(False, False)
+
+        body = ttk.Frame(self, padding=12)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="Sector width (°)").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.bin_width = tk.StringVar(self, value=str(app.rose_bin_width))
+        ttk.Combobox(
+            body, textvariable=self.bin_width, values=ROSE_BIN_WIDTHS, state="readonly", width=14,
+        ).grid(row=0, column=1, sticky="ew")
+
+        panel = app.plot_panel
+        self.measurement_type = None
+        if panel.current_mode in panel.ROSE_MODES:
+            available = app.available_rose_measurements()
+            self.measurement_codes = {label: code for code, label in available.items()}
+            self.measurement_type = tk.StringVar(
+                self, value=available[panel.rose_measurement_type]
+            )
+            ttk.Label(body, text="Measurements").grid(row=1, column=0, sticky="w", pady=(8, 0))
+            ttk.Combobox(
+                body, textvariable=self.measurement_type, values=tuple(self.measurement_codes),
+                state="readonly" if len(available) > 1 else "disabled", width=14,
+            ).grid(row=1, column=1, sticky="ew", pady=(8, 0))
+
+        buttons = ttk.Frame(body)
+        buttons.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        ttk.Button(buttons, text="Defaults", command=self.restore_defaults).pack(side="left", padx=(0, 12))
+        ttk.Button(buttons, text="OK", command=self.ok).pack(side="right")
+        ttk.Button(buttons, text="Apply", command=self.on_apply).pack(side="right", padx=6)
+        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
+
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.bind("<Map>", self._focus_dialog)
+        self.bind("<Return>", lambda event: self.ok())
+        self.bind("<Escape>", lambda event: self.destroy())
+
+    def _focus_dialog(self, event):
+        if event.widget is self:
+            self.lift()
+            self.focus_set()
+            self.grab_set()
+
+    def restore_defaults(self):
+        self.bin_width.set(str(DEFAULT_ROSE_BIN_WIDTH))
+
+    def on_apply(self):
+        bin_width = int(self.bin_width.get())
+        measurement_type = None
+        if self.measurement_type is not None:
+            measurement_type = self.measurement_codes[self.measurement_type.get()]
+        self.app.apply_rose_settings(bin_width, measurement_type)
+
+    def ok(self):
+        self.on_apply()
+        self.destroy()
+
 
 class LineationSettingsDialog(tk.Toplevel):
     def __init__(self, parent, app, settings=None, title="Lineation Settings"):
+        """Initialize and position the lineation settings dialog before showing it."""
         super().__init__(parent)
 
         self.app = app
-        # Use provided settings if available, otherwise use app's default lineation settings
         self.settings = settings if settings is not None else app.lineation_settings 
         self.title(title)
         self.resizable(False, False)
@@ -26,12 +132,11 @@ class LineationSettingsDialog(tk.Toplevel):
 
         self._build_ui()
 
-        self.withdraw()  # Skryje okno, aby neprebliklo na nesprávnom mieste
+        self.withdraw()
         self.update_idletasks()
         self.geometry("+200+100")
-        self.deiconify()  # Znova okno zobrazí už na správnej pozícii
+        self.deiconify()
 
-        # Handle window close event (clicking the X button)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         
 
@@ -39,7 +144,6 @@ class LineationSettingsDialog(tk.Toplevel):
         main_frame = ttk.Frame(self, padding=15)
         main_frame.pack(fill="both", expand=True)
 
-        # --- Appearance Frame ---
         app_frame = ttk.LabelFrame(main_frame, text=" Marker Style ", padding=12)
         app_frame.pack(fill="x", pady=(0, 10))
 
@@ -72,7 +176,6 @@ class LineationSettingsDialog(tk.Toplevel):
 
         app_frame.columnconfigure(1, weight=1)
 
-        # --- Edge & Transparency Frame ---
         edge_frame = ttk.LabelFrame(main_frame, text=" Outline & Transparency ", padding=12)
         edge_frame.pack(fill="x", pady=(0, 10))
 
@@ -111,11 +214,9 @@ class LineationSettingsDialog(tk.Toplevel):
 
         edge_frame.columnconfigure(1, weight=1)
 
-        # --- Buttons Frame (Defaults, Cancel, Apply, OK) ---
         btn_frame = ttk.Frame(main_frame)
         btn_frame.pack(fill="x", pady=(5, 0))
 
-        # 1. Defaults vľavo
         ttk.Button(
             btn_frame,
             text="Defaults",
@@ -123,7 +224,6 @@ class LineationSettingsDialog(tk.Toplevel):
             width=9
         ).pack(side="left")
 
-        # 2. OK, Apply a Cancel vpravo
         ttk.Button(
             btn_frame,
             text="OK",
@@ -146,7 +246,6 @@ class LineationSettingsDialog(tk.Toplevel):
         ).pack(side="right", padx=(0, 5))
 
     def restore_defaults(self):
-        # Vytvorí čerstvú inštanciu nastavení s defaultnými hodnotami z dataclassu
         default_settings = type(self.settings)()
 
         self.marker_var.set(default_settings.marker)
@@ -157,6 +256,7 @@ class LineationSettingsDialog(tk.Toplevel):
         self.edgewidth_var.set(default_settings.markeredgewidth)
 
     def on_apply(self):
+        """Save the lineation settings and redraw the active plot if one is open."""
         settings = self.settings
 
         settings.marker = self.marker_var.get()
@@ -166,7 +266,6 @@ class LineationSettingsDialog(tk.Toplevel):
         settings.markeredgecolor = self.edgecolor_var.get()
         settings.markeredgewidth = self.edgewidth_var.get()
 
-        # tato podmienka zabezpečí to aby sa po uloženi nastavenia prekreslil iba aktualne zobrzaeny typ merania
         if self.app.plot_panel.current_mode is not None:
             self.app.plot_panel.redraw(
                 self.app.data,
@@ -185,6 +284,7 @@ class LineationSettingsDialog(tk.Toplevel):
 
 class PlaneSettingsDialog(tk.Toplevel):
     def __init__(self, parent, app):
+        """Initialize and position the plane settings dialog before showing it."""
         super().__init__(parent)
 
         self.app = app
@@ -204,12 +304,11 @@ class PlaneSettingsDialog(tk.Toplevel):
 
         self._build_ui()
 
-        self.withdraw()  # Skryje okno, aby neprebliklo na nesprávnom mieste
+        self.withdraw()
         self.update_idletasks()
         self.geometry("+200+100")
-        self.deiconify()  # Znova okno zobrazí už na správnej pozícii
+        self.deiconify()
 
-        # Handle window close event (clicking the X button)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
 
     def _build_ui(self):
@@ -278,11 +377,9 @@ class PlaneSettingsDialog(tk.Toplevel):
 
         frame.columnconfigure(1, weight=1)
 
-        # --- Buttons Frame (Defaults, Cancel, Apply, OK) ---
         btn_frame = ttk.Frame(main_frame)
         btn_frame.pack(fill="x", pady=(5, 0))
 
-        # 1. Defaults vľavo
         ttk.Button(
             btn_frame,
             text="Defaults",
@@ -290,7 +387,6 @@ class PlaneSettingsDialog(tk.Toplevel):
             width=9
         ).pack(side="left")
 
-        # 2. OK, Apply a Cancel vpravo
         ttk.Button(
             btn_frame,
             text="OK",
@@ -355,6 +451,7 @@ class ContourSettingsDialog(tk.Toplevel):
     }
 
     def __init__(self, parent, app):
+        """Initialize and position the contour settings dialog before showing it."""
         super().__init__(parent)
 
         self.app = app
@@ -394,12 +491,11 @@ class ContourSettingsDialog(tk.Toplevel):
         self._update_sigma_state()
         self._update_levels_mode()
 
-        self.withdraw()  # Skryje okno, aby neprebliklo na nesprávnom mieste
+        self.withdraw()
         self.update_idletasks()
         self.geometry("+200+100")
-        self.deiconify()  # Znova okno zobrazí už na správnej pozícii
+        self.deiconify()
 
-        # Handle window close event (clicking the X button)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
 
     def _method_label(self, method):
@@ -420,7 +516,6 @@ class ContourSettingsDialog(tk.Toplevel):
         main_frame = ttk.Frame(self, padding=10)
         main_frame.pack(fill="both", expand=True)
 
-        # --- Mapping & Density Frame ---
         frame1 = ttk.LabelFrame(main_frame, text=" Density & Colourmap ", padding=6)
         frame1.pack(fill="x", pady=(0, 6))
 
@@ -449,7 +544,6 @@ class ContourSettingsDialog(tk.Toplevel):
 
         frame1.columnconfigure(1, weight=1)
 
-        # --- Parameters Frame ---
         frame2 = ttk.LabelFrame(main_frame, text=" Calculation Parameters ", padding=6)
         frame2.pack(fill="x", pady=(0, 6))
 
@@ -488,7 +582,6 @@ class ContourSettingsDialog(tk.Toplevel):
         self.levels_error_label = ttk.Label(self.manual_levels_frame, text="", foreground="red", font=("", 8))
         self.levels_error_label.pack(anchor="w")
 
-        # Smoothing (sigma)
         ttk.Label(frame2, text="Smoothing (sigma):").grid(row=2, column=0, sticky="w", pady=2)
         sigma_box = ttk.Frame(frame2)
         sigma_box.grid(row=2, column=1, sticky="ew", pady=2)
@@ -505,7 +598,6 @@ class ContourSettingsDialog(tk.Toplevel):
         self.sigma_var.trace_add("write", lambda *_: self.sigma_label.configure(text=f"{self.sigma_var.get():.1f}"))
         self.sigma_label.configure(text=f"{self.sigma_var.get():.1f}")
 
-        # Grid Resolution
         ttk.Label(frame2, text="Grid Resolution:").grid(row=3, column=0, sticky="w", pady=2)
         grid_box = ttk.Frame(frame2)
         grid_box.grid(row=3, column=1, sticky="ew", pady=2)
@@ -523,7 +615,6 @@ class ContourSettingsDialog(tk.Toplevel):
 
         frame2.columnconfigure(1, weight=1)
 
-        # --- Display Options Frame ---
         frame3 = ttk.LabelFrame(main_frame, text=" Overlay & Points ", padding=6)
         frame3.pack(fill="x", pady=(0, 6))
 
@@ -565,11 +656,9 @@ class ContourSettingsDialog(tk.Toplevel):
 
         frame3.columnconfigure(1, weight=1)
 
-        # --- Buttons Frame (Defaults, Cancel, Apply, OK) ---
         btn_frame = ttk.Frame(main_frame)
         btn_frame.pack(fill="x", pady=(4, 0))
 
-        # 1. Defaults vľavo
         ttk.Button(
             btn_frame,
             text="Defaults",
@@ -577,7 +666,6 @@ class ContourSettingsDialog(tk.Toplevel):
             width=9
         ).pack(side="left")
 
-        # 2. OK, Apply a Cancel vpravo
         ttk.Button(
             btn_frame,
             text="OK",
@@ -653,7 +741,7 @@ class ContourSettingsDialog(tk.Toplevel):
 
             except ValueError as error:
                 self.levels_error_label.configure(text=str(error))
-                return False  # Chyba pri validácii, nezatvárame / neaplikujeme
+                return False
 
         self.levels_error_label.configure(text="")
 
@@ -671,7 +759,7 @@ class ContourSettingsDialog(tk.Toplevel):
                 self.app.data,
                 mode=self.app.plot_panel.current_mode
             )
-        return True  # Úspešne aplikované
+        return True
 
     def ok(self):
         if self.on_apply():
@@ -681,20 +769,18 @@ class ContourSettingsDialog(tk.Toplevel):
         self.destroy()
 
 
-# Enter the rotation axis and angle
 class RotationDialog(tk.Toplevel):
     def __init__(self, parent, app, title="Rotate Structural Elements"):
+        """Initialize and position the rotation dialog before showing it."""
         super().__init__(parent)
 
         self.app = app
         self.title(title)
-        # self.geometry("360x320")
         self.resizable(False, False)
 
         self.transient(parent)
         self.grab_set()
 
-        # Premenné
         self.trend_axis_var = tk.DoubleVar(value=0.0)
         self.plunge_axis_var = tk.DoubleVar(value=0.0)
         self.rotation_angle_var = tk.DoubleVar(value=0.0)
@@ -702,19 +788,17 @@ class RotationDialog(tk.Toplevel):
 
         self._build_ui()
 
-        self.withdraw()  # Skryje okno, aby neprebliklo na nesprávnom mieste
+        self.withdraw()
         self.update_idletasks()
         self.geometry("+200+100")
-        self.deiconify()  # Znova okno zobrazí už na správnej pozícii
+        self.deiconify()
         
-        # Handle window close event (clicking the X button)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
 
     def _build_ui(self):
         main_frame = ttk.Frame(self, padding=15)
         main_frame.pack(fill="both", expand=True)
 
-        # --- Rotation Axis Frame ---
         axis_frame = ttk.LabelFrame(main_frame, text=" Rotation Axis ", padding=12)
         axis_frame.pack(fill="x", pady=(0, 10))
 
@@ -726,7 +810,6 @@ class RotationDialog(tk.Toplevel):
 
         axis_frame.columnconfigure(1, weight=1)
 
-        # --- Parameters Frame (Angle & Precision) ---
         param_frame = ttk.LabelFrame(main_frame, text=" Parameters ", padding=12)
         param_frame.pack(fill="x", pady=(0, 10))
 
@@ -745,11 +828,9 @@ class RotationDialog(tk.Toplevel):
 
         param_frame.columnconfigure(1, weight=1)
 
-        # --- Buttons Frame (Defaults, Cancel, Rotate & Export) ---
         btn_frame = ttk.Frame(main_frame)
         btn_frame.pack(fill="x", pady=(5, 0))
 
-        # 1. Defaults vľavo (obnoví nulové hodnoty / štandard)
         ttk.Button(
             btn_frame,
             text="Defaults",
@@ -757,7 +838,6 @@ class RotationDialog(tk.Toplevel):
             width=9
         ).pack(side="left")
 
-        # 2. Cancel a Rotate & Export vpravo
         ttk.Button(
             btn_frame,
             text="Rotate & Export",
@@ -779,7 +859,6 @@ class RotationDialog(tk.Toplevel):
         self.decimal_places_var.set(2)
 
     def apply(self):
-        # Read numeric values from the input fields
         try:
             angle = self.rotation_angle_var.get()
             axis = (
@@ -794,7 +873,6 @@ class RotationDialog(tk.Toplevel):
             )
             return
 
-        # Check the rotation axis
         trend, plunge = axis
 
         if not (0 <= trend < 360 and -90 <= plunge <= 90):
@@ -806,7 +884,6 @@ class RotationDialog(tk.Toplevel):
             )
             return
 
-        # Close only after a successful export
         if self.app.rotation(angle, axis, self.decimal_places_var.get()):
             self.destroy()
 

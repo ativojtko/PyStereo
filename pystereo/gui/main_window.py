@@ -6,8 +6,16 @@ from ..plots.lineation import LineationSettings
 from ..plots.pole import PoleSettings
 from ..plots.plane import PlaneSettings
 from ..plots.contour import ContourSettings
+from ..plots.rose import DEFAULT_ROSE_BIN_WIDTH
 from ..plots.projection import StereonetProjection
-from .dialogs import LineationSettingsDialog, PlaneSettingsDialog, ContourSettingsDialog, RotationDialog
+from .dialogs import (
+    ContourSettingsDialog,
+    LineationSettingsDialog,
+    PlaneSettingsDialog,
+    RoseMeasurementDialog,
+    RoseSettingsDialog,
+    RotationDialog,
+)
 from .panels import DataPanel, PlotPanel
 from ..file_io import write_data, read_data, write_plot
 from ..core import calculations
@@ -16,7 +24,6 @@ from .. import __version__
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 
 
-#__VERSION__ = "0.23.1"
 __AUTHOR__ = ("Hana Balažovjechová", \
               "Rastislav Vojtko", \
               "Miroslav Zverka", \
@@ -24,7 +31,7 @@ __AUTHOR__ = ("Hana Balažovjechová", \
 
 __LOCATION__ = "https://github.com/ativojtko/PyStereo"
 
-__DATE__ = '2026-11-25'
+__DATE__ = '2026-11-30'
 
 __LICENSE__ = """MIT License
 
@@ -54,7 +61,6 @@ class PyStereoApp:
         self.root.title(f"PyStereo {__version__}")
         self.root.geometry("1000x600+100+100")
 
-        # Nastavenie ikony aplikáce (Windows vs. ostatné platformy)
         if sys.platform.startswith("win"):
             try:
                 self.root.iconbitmap(str(ASSETS_DIR / "stereo.ico"))
@@ -71,11 +77,11 @@ class PyStereoApp:
         self.pole_settings = PoleSettings()
         self.plane_settings = PlaneSettings()
         self.contour_settings = ContourSettings()
+        self.rose_bin_width = DEFAULT_ROSE_BIN_WIDTH
 
         self.data = []
         self.data_loaded = False
 
-        # Call method _create_menu() 
         self._create_menu()
 
         self.container = tk.Frame(root)
@@ -88,7 +94,6 @@ class PyStereoApp:
         self.status_var = tk.StringVar()
         self.status_var.set(" No file loaded")
 
-        # Status bar configuration
         self.status_bar = tk.Label(
             self.root,
             textvariable=self.status_var,
@@ -98,7 +103,6 @@ class PyStereoApp:
         )
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
-        # Create data panel and plot panel
         self.data_panel = DataPanel(self.container, self)
         self.data_panel.grid(row=0, column=0, sticky="nsew")
 
@@ -107,11 +111,9 @@ class PyStereoApp:
 
 
     def _create_menu(self):
-        """Creates the menu bar with File, Plot and Help menus, 
-        and their respective options."""
+        """Create the menu bar for plotting, calculations, settings, and file operations."""
         menubar = tk.Menu(self.root)
 
-        # File menu with Open, Close, Export Plot and Exit options
         file_menu = tk.Menu(menubar, tearoff=0)
         file_menu.add_command(label="Open", accelerator="Ctrl+O", command=self.load_file)
         file_menu.add_command(label="Close", accelerator="Ctrl+W", command=self.close_data)
@@ -121,7 +123,6 @@ class PyStereoApp:
         file_menu.add_command(label="Exit", accelerator="Ctrl+Q", command=self.root.destroy)
         menubar.add_cascade(label="File", menu=file_menu)
 
-        # Plot menu
         plot_menu = tk.Menu(menubar, tearoff=0)
         plot_menu.add_command(label="Lineations", command=lambda: self.plot_data("lineations"))
         plot_menu.add_command(label="Poles", command=lambda: self.plot_data("poles"))
@@ -129,7 +130,11 @@ class PyStereoApp:
         plot_menu.add_command(label="Combined Plot",command=lambda: self.plot_data("all"))
         plot_menu.add_separator()
 
-        # Podmenu pre kontúrové diagramy
+        rose_menu = tk.Menu(plot_menu, tearoff=0)
+        plot_menu.add_cascade(label="Rose Plot", menu=rose_menu)
+        rose_menu.add_command(label="Axial", command=lambda: self.plot_data("rose_axial"))
+        rose_menu.add_command(label="Directional", command=lambda: self.plot_data("rose_directional"))
+
         contour_menu = tk.Menu(plot_menu, tearoff=0)
         plot_menu.add_cascade( label="Contour Plot", menu=contour_menu)  
         contour_menu.add_command(label="Lineations", command=lambda: self.plot_data("contour_lineations"))
@@ -138,7 +143,6 @@ class PyStereoApp:
         plot_menu.add_command(label="Clear stereogram", command=self.plot_clear_stereogram)
         menubar.add_cascade(label="Plot", menu=plot_menu)
 
-        # Calculations
         calculations_menu = tk.Menu(menubar, tearoff=0)
         calculations_menu.add_command(label="Planes to poles", command=self.planes_to_poles)
         calculations_menu.add_command(label="Poles to planes", command=self.poles_to_planes)
@@ -146,22 +150,15 @@ class PyStereoApp:
         calculations_menu.add_command(label="Rotate Elements", command=self.rotation)
         menubar.add_cascade(label="Calculations", menu=calculations_menu)
 
-        # Statistics
-        #statistics_menu = tk.Menu(menubar, tearoff=0)
-        #statistics_menu.add_command(label="Mean vector", command=lambda: messagebox.showinfo("Mean vector", "This feature is not yet implemented."))
-        #statistics_menu.add_command(label="Fisher Distribution", command=lambda: messagebox.showinfo("Fisher Distribution", "This feature is not yet implemented."))
-        #statistics_menu.add_command(label="Bingham Distribution", command=lambda: messagebox.showinfo("Bingham Distribution", "This feature is not yet implemented."))
-        #menubar.add_cascade(label="Statistics", menu=statistics_menu)
 
-        # Settings menu with Lineation settings option
         settings_menu = tk.Menu(menubar, tearoff=0)
         settings_menu.add_command(label="Lineations", command=self.open_lineation_settings)
         settings_menu.add_command(label="Poles",command=self.open_pole_settings)
         settings_menu.add_command(label="Planes", command=self.open_plane_settings)
         settings_menu.add_command(label="Contours", command=self.open_contour_settings)
+        settings_menu.add_command(label="Rose Diagram", command=self.open_rose_settings)
         menubar.add_cascade(label="Settings", menu=settings_menu)
 
-        # Help menu with About option
         help_menu = tk.Menu(menubar, tearoff=0)
         help_menu.add_command(label="License", command=lambda: messagebox.showinfo(
                                           "License",
@@ -176,11 +173,8 @@ class PyStereoApp:
                                       ))
         menubar.add_cascade(label="Help", menu=help_menu)
 
-        # Configuration of the window to display this menu
         self.root.config(menu=menubar)
 
-        # Bindings
-        # Bindings for File menubar items
         self.root.bind("<Control-o>", lambda event: self.load_file())
         self.root.bind("<Control-O>", lambda event: self.load_file())
         self.root.bind("<Control-w>", lambda event: self.close_data())
@@ -191,13 +185,7 @@ class PyStereoApp:
         self.root.bind("<Control-Q>", lambda event: self.root.destroy())
     
     def load_file(self):
-        """Opens a file dialog to select a text file containing the 
-        structural dataset. If a dataset is already loaded, prompts 
-        the user to confirm replacing it with a new one.
-        The selected file is read and parsed, and the data is stored 
-        in the app's state. The data table is updated to reflect the 
-        newly loaded dataset.
-        """
+        """Load structural measurements after confirming replacement of an existing dataset."""
         if self.data:
             answer = messagebox.askyesno(
                 "Replace the current dataset",
@@ -217,9 +205,6 @@ class PyStereoApp:
 
         if not path:
             return
-        # zmena, tu zavoláme nový modul file_io ktorý nahradi starnú metodu self.read_data(path)
-        # pribudol nový zoznam invalid rows ktorý uchova informáciu o chybných riadkoch
-        # prečistí starý graf
         try:
             data, invalid_rows = read_data(path)
         except Exception as error:
@@ -228,6 +213,7 @@ class PyStereoApp:
 
         self.invalid_rows = invalid_rows
         self.set_data(data)
+        self.rose_bin_width = DEFAULT_ROSE_BIN_WIDTH
         self.plot_panel.clear()
         self.current_file = Path(path).name
         self.status_var.set(
@@ -235,7 +221,6 @@ class PyStereoApp:
             f" | {len(invalid_rows)} invalid rows skipped"
         )
 
-    # overíme si či meranie obsahuje požadované dáta 
     def require_data(self, measurement_type=None):
         if not self.data:
             messagebox.showwarning(
@@ -257,7 +242,7 @@ class PyStereoApp:
     def set_data(self, data):
         self.data = data
         self.data_panel.refresh(data)
-        self.data_loaded = bool(data) # zmena, nová funkcia read_data moze vratit aj prázdny zoznam data pri všetkých chybných riadkoch
+        self.data_loaded = bool(data)
 
     def dataset_selected(self, index):
         self.plot_panel.highlight(index)
@@ -291,7 +276,7 @@ class PyStereoApp:
         if self.plot_panel.current_mode is None:
             messagebox.showwarning(
                 "No plot exported",
-                "Create a stereogram first."
+                "Create a plot first."
             )
             return
 
@@ -305,20 +290,24 @@ class PyStereoApp:
                 ("EPS files", "*.eps"),
                 ("All files", "*.*")
             ],
-            title="Export stereogram"
+            title="Export plot"
         )
 
         if not file_path:
             return
 
+        sample_size = (
+            self.plot_panel.rose_sample_size
+            if self.plot_panel.current_mode in self.plot_panel.ROSE_MODES
+            else len(self.data)
+        )
         caption = (
             f"PyStereo {__version__}\n"
             f"{self.current_file}\n"
-            f"n = {len(self.data)}\n"
+            f"n = {sample_size}\n"
         )
         return self.save_file(file_path, write_plot, self.plot_panel.fig, caption)
 
-    # Vyberie súbor a uloží pripravené merania so zvolenou presnosťou.
     def export_data(self, data, name, decimal_places=2):
         file_path = filedialog.asksaveasfilename(
             title=f"Save {name}",
@@ -346,21 +335,44 @@ class PyStereoApp:
             f"{action} dataset",
             f"{action} the current dataset?"
         )
-# Plotting methods for lineations and great circles, and clearing the stereogram
 
-# spojila som všetky funkcie plot do jednej, vždy sa urči podla mode co sa má zobrazit
     def plot_data(self, mode="all"):
-        if self.require_data():
-            self.plot_panel.redraw(self.data, mode=mode)
+        if not self.require_data():
+            return
+
+        if mode in self.plot_panel.ROSE_MODES:
+            available = self.available_rose_measurements()
+
+            if len(available) == 1:
+                measurement_type = next(iter(available))
+                self.plot_panel.redraw(self.data, mode=mode, measurement_type=measurement_type)
+            else:
+                self.root.after_idle(self._choose_rose_measurements, self.data, mode, available)
+            return
+
+        self.plot_panel.redraw(self.data, mode=mode)
+
+    def available_rose_measurements(self):
+        labels = {"S": "Planes", "L": "Lineations", "P": "Poles"}
+        data_types = {item["type"] for item in self.data}
+        return {code: label for code, label in labels.items() if code in data_types}
+
+    def _choose_rose_measurements(self, data, mode, available):
+        if self.data is not data:
+            return
+
+        def draw_selection(measurement_type):
+            if self.data is data:
+                self.plot_panel.redraw(data, mode=mode, measurement_type=measurement_type)
+
+        RoseMeasurementDialog(self.root, available, on_select=draw_selection)
 
     def plot_clear_stereogram(self):
         self.plot_panel.clear()
 
 
 
-# Calculations dialog methods
 
-    # Prevedie plochy na póly a odovzdá výsledok na uloženie.
     def planes_to_poles(self):
         if not self.require_data("S"):
             return
@@ -368,7 +380,6 @@ class PyStereoApp:
         data = calculations.convert_planes_to_poles(self.data)
         return self.export_data(data, "poles")
 
-    # Prevedie póly na plochy a odovzdá výsledok na uloženie.
     def poles_to_planes(self):
         if not self.require_data("P"):
             return
@@ -376,7 +387,6 @@ class PyStereoApp:
         data = calculations.convert_poles_to_planes(self.data)
         return self.export_data(data, "planes")
 
-    # Bez hodnôt otvorí dialóg, so zadanými hodnotami otočí merania a exportuje ich.
     def rotation(self, angle=None, axis=None, decimal_places=2):
         if not self.require_data():
             return False
@@ -388,12 +398,10 @@ class PyStereoApp:
         data = calculations.rotate_dataset(self.data, angle, axis)
         return self.export_data(data, "rotated", decimal_places)
 
-# Statistics dialog methods
     def fisher_distribution(self):
         pass
 
 
-# Settings dialog methods
     def open_lineation_settings(self):
         LineationSettingsDialog(self.root, self)
 
@@ -405,4 +413,13 @@ class PyStereoApp:
 
     def open_contour_settings(self):
         ContourSettingsDialog(self.root, self)
+
+    def open_rose_settings(self):
+        self.root.after_idle(RoseSettingsDialog, self.root, self)
+
+    def apply_rose_settings(self, bin_width, measurement_type):
+        self.rose_bin_width = bin_width
+        mode = self.plot_panel.current_mode
+        if mode in self.plot_panel.ROSE_MODES:
+            self.plot_panel.redraw(self.data, mode=mode, measurement_type=measurement_type)
 

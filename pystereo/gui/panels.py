@@ -4,6 +4,7 @@ import tkinter.font as tkfont
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 import matplotlib.pyplot as plt
 from ..plots.projection import StereonetProjection
+from ..plots.rose import draw_rose, rose_includes
 
 
 class DataPanel(tk.Frame):
@@ -13,15 +14,12 @@ class DataPanel(tk.Frame):
 
         columns = ("id", "type", "azimuth", "inclination", "comment")
 
-        # Container for the table and scrollbars
         table_frame = tk.Frame(self)
         table_frame.pack(fill="both", expand=True)
 
-        # Grid configuration to make the table expand with the frame
         table_frame.columnconfigure(0, weight=1)
         table_frame.rowconfigure(0, weight=1)
 
-        # Treeview widget for displaying the data
         self.tree = ttk.Treeview(
             table_frame,
             columns=columns,
@@ -29,45 +27,36 @@ class DataPanel(tk.Frame):
             selectmode="browse"
         )
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
+        self.tree.tag_configure("rose_muted", foreground="#707070")
 
-        # Scrollbars for the Treeview
         self.scrollbar = ttk.Scrollbar(table_frame, orient=tk.VERTICAL,
                                        command=self.tree.yview)
 
         self.xscrollbar = ttk.Scrollbar(table_frame, orient=tk.HORIZONTAL,
                                         command=self.tree.xview)
 
-        # Configure the Treeview to use the scrollbars
         self.tree.configure(yscrollcommand=self.scrollbar.set,
                             xscrollcommand=self.xscrollbar.set)
 
-        # Headings for the columns
         self.tree.heading("id", text="ID")
         self.tree.heading("type", text="Type")
         self.tree.heading("azimuth", text="Azimuth")
         self.tree.heading("inclination", text="Inclination")
         self.tree.heading("comment", text="Comment", anchor="w")
 
-        # Columns
         self.tree.column("id", width=40, minwidth=40, stretch=tk.NO, anchor="center")
         self.tree.column("type", width=60, minwidth=60, stretch=tk.NO, anchor="center")
         self.tree.column("azimuth", width=70, minwidth=60, stretch=tk.NO, anchor="e")
         self.tree.column("inclination", width=70, minwidth=60, stretch=tk.NO, anchor="e")
         self.tree.column("comment", width=125, minwidth=100, stretch=tk.NO, anchor="w")
 
-        # Configuration via grid packer to make the table and scrollbars expand with the frame
         self.tree.grid(row=0, column=0, sticky="nsew")
         self.scrollbar.grid(row=0, column=1, sticky="ns")
         self.xscrollbar.grid(row=1, column=0, sticky="ew")
 
 
     def refresh(self, data):
-        """
-        Updates the data table with the currently loaded structural dataset.
-
-        Existing rows are cleared before inserting new data to keep
-        the table synchronised with PyStereoApp.data.
-        """
+        """Replace the table rows with the current structural dataset."""
         for item in self.tree.get_children():
             self.tree.delete(item)
 
@@ -87,7 +76,19 @@ class DataPanel(tk.Frame):
 
         self._fit_comment_column(data)
 
-    # NOVÉ: nastaví šírku stĺpca Comment podľa najdlhšieho komentára
+    def set_rose_filter(self, data=(), measurement_type=None):
+        muted = set(self.tree.tag_has("rose_muted"))
+        should_mute = set()
+        if measurement_type is not None:
+            should_mute = {
+                str(index) for index, item in enumerate(data)
+                if not rose_includes(item, measurement_type)
+            }
+
+        for command, rows in (("remove", muted - should_mute), ("add", should_mute - muted)):
+            if rows:
+                self.tree.tk.call(self.tree, "tag", command, "rose_muted", tuple(rows))
+
     def _fit_comment_column(self, data):
         font = tkfont.nametofont("TkDefaultFont")
         min_width = 125
@@ -98,8 +99,6 @@ class DataPanel(tk.Frame):
         )
         self.tree.column("comment", width=max(min_width, widest + padding))
 
-    # Get the selected row, store its ID, and convert it to an integer.
-    # Pass it to the dataset_selected method in the main application.
     def on_select(self, event=None):
         selected = self.tree.selection()
 
@@ -110,7 +109,6 @@ class DataPanel(tk.Frame):
         self.app.dataset_selected(index)
 
 
-    # Select a row by its index
     def select_row(self, index):
         row_id = str(index)
 
@@ -119,6 +117,8 @@ class DataPanel(tk.Frame):
 
 
 class PlotPanel(tk.Frame):
+    ROSE_MODES = ("rose_axial", "rose_directional")
+
     def __init__(self, parent, app):
         super().__init__(parent, bg="white")
         self.app = app
@@ -138,12 +138,40 @@ class PlotPanel(tk.Frame):
 
         self.projection = None
         self.current_mode = None
+        self.rose_measurement_type = None
+        self.rose_sample_size = 0
         self.canvas.mpl_connect("pick_event", self.on_pick)
         self.canvas.draw()
 
 
-    def redraw(self, data, mode="all"):
+    def redraw(self, data, mode="all", *, measurement_type=None):
         self.current_mode = mode
+        
+        is_rose = mode in self.ROSE_MODES
+        axes_type = "polar" if is_rose else "stereonet"
+
+        self._set_axes(axes_type)
+
+        if is_rose:
+            if self.projection is not None:
+                self.projection.plots.clear()
+                self.projection.highlight = None
+
+            self.ax.clear()
+            self._setup_axes()
+            if measurement_type is not None:
+                self.rose_measurement_type = measurement_type
+
+            self.rose_sample_size = draw_rose(
+                self.ax, data, self.rose_measurement_type,
+                axial=(mode == "rose_axial"), bin_width=self.app.rose_bin_width,
+            )
+            self.app.data_panel.set_rose_filter(data, self.rose_measurement_type)
+            self.has_plots = True
+            self.canvas.draw_idle()
+            return
+        
+        self.app.data_panel.set_rose_filter()
         if self.projection is None:
             self.projection = StereonetProjection(
                 self.ax, 
@@ -175,7 +203,11 @@ class PlotPanel(tk.Frame):
 
     
     def clear(self):
+        self.app.data_panel.set_rose_filter()
         self.current_mode = None
+        self.rose_measurement_type = None
+        self.rose_sample_size = 0
+        self._set_axes("stereonet")
         if self.projection is not None:
             self.projection.plots.clear()
             self.projection.highlight = None
@@ -187,7 +219,19 @@ class PlotPanel(tk.Frame):
         self.canvas.draw_idle()
         
 
+    def _set_axes(self, axes_type):
+        """Switch plot axes and clear the figure to remove auxiliary azimuth-label axes."""
+        if self.ax.name != axes_type:
+            self.fig.clear(keep_observers=True)
+            self.ax = self.fig.add_subplot(111, projection=axes_type)
+
     def _setup_axes(self):
+
+        if self.ax.name == "polar":
+            self.ax.set_theta_zero_location("N")
+            self.ax.set_theta_direction(-1)
+            return
+        
         self.ax.grid(False)
         self.ax.text(
             0.5, 0.5, "+",
@@ -202,7 +246,6 @@ class PlotPanel(tk.Frame):
         if self.projection is not None:
             self.projection.highlight_record(index)
 
-    # Táto metóda nájde kliknutý objekt a zavolá označenie príslušného riadka
     def on_pick(self, event):
         if self.projection is None:
             return
